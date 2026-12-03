@@ -262,6 +262,86 @@ do
 	eq("가드 무시는 boolean 으로", cleaned.blocks[1].params.guardBreak, false)
 end
 
+-- ── 전투 시뮬레이션 환경 ─────────────────────────────────
+-- 블록의 "효과"를 가짜로 구현해, 어떤 순서로·언제 발동하는지 검사한다.
+local function newCombatEnv()
+	local env = newEnv()
+	env.hits = {}
+	env.projectiles = {}
+	env.grabCount = 0
+	env.grabbed = false
+	env.released = nil
+	env.run = function(block, index)
+		table.insert(env.runs, string.format("%d:%s", index, block.id))
+		local params = block.params or {}
+		if block.id == "Hitbox" then
+			table.insert(env.hits, {
+				time = env.time,
+				damage = params.damage or 0,
+				anchor = params.anchor or "me",
+				whileGrabbed = env.grabbed,
+			})
+		elseif block.id == "Grab" then
+			env.grabCount += 1
+			env.grabbed = true
+		elseif block.id == "ReleaseGrab" then
+			env.released = { time = env.time, speed = params.throwSpeed or 0 }
+			env.grabbed = false
+		elseif block.id == "Projectile" then
+			table.insert(env.projectiles, { time = env.time, shape = params.shape, damage = params.damage })
+		elseif block.id == "Pose" then
+			env.time += (params.transition or 0) + (params.hold or 0)
+		end
+	end
+	return env
+end
+
+local function runSample(key: string)
+	local skill = SkillTemplates.buildSample(key)
+	local ok, cleaned = SkillValidator.validate(skill)
+	local env = newCombatEnv()
+	SkillInterpreter.run(cleaned.blocks, env)
+	return env, cleaned
+end
+
+print("\n[8] 전투 블록 실행 순서 (히트박스 · 그랍 · 투사체)")
+do
+	-- 화염 연격: 3연타 + 마무리 = 히트박스 4회, 간격이 벌어져 있어야 한다
+	local env = runSample("flame")
+	eq("화염 연격 히트박스 4회", #env.hits, 4)
+	check("반복 3타가 시간차를 두고 실행", env.hits[2].time > env.hits[1].time and env.hits[3].time > env.hits[2].time, string.format("%.2f / %.2f / %.2f", env.hits[1].time, env.hits[2].time, env.hits[3].time))
+	eq("마무리 타격이 가장 강함", env.hits[4].damage, 22)
+	check("그랍 없이 진행", env.grabCount == 0 and env.hits[1].whileGrabbed == false)
+
+	-- 천둥 참격: 투사체 1회, 자세 뒤에 발사
+	local thunder = runSample("thunder")
+	eq("천둥 참격 투사체 1회", #thunder.projectiles, 1)
+	eq("참격 형태", thunder.projectiles[1].shape, "slash")
+	check("자세 이후에 발사", thunder.projectiles[1].time > 0.1, tostring(thunder.projectiles[1].time))
+
+	-- 그랍 패대기: 잡기 → 잡힌 대상 연타 4회 → 던지기
+	local grab = runSample("grab")
+	eq("그랍 1회", grab.grabCount, 1)
+	eq("히트박스 5회 (잡기 전 1 + 잡고 3 + 마무리 1)", #grab.hits, 5)
+	check("첫 타격은 잡기 전", grab.hits[1].whileGrabbed == false)
+	check("나머지는 잡고 있을 때", grab.hits[2].whileGrabbed and grab.hits[3].whileGrabbed and grab.hits[4].whileGrabbed and grab.hits[5].whileGrabbed)
+	check("잡힌 대상 기준 히트박스", grab.hits[2].anchor == "grabbed")
+	check("던지기가 마지막에 실행", grab.released ~= nil and grab.released.time >= grab.hits[5].time, grab.released and string.format("%.2f", grab.released.time) or "nil")
+	eq("던지기 속도 95", grab.released and grab.released.speed or -1, 95)
+
+	-- 천공 강타: 이동 블록 2회(위/아래) 뒤에 광역 히트박스
+	local meteor, meteorCleaned = runSample("meteor")
+	eq("천공 강타 히트박스 1회", #meteor.hits, 1)
+	eq("광역 데미지 26", meteor.hits[1].damage, 26)
+	local moveCount = 0
+	for _, entry in meteorCleaned.blocks do
+		if entry.id == "Move" then
+			moveCount += 1
+		end
+	end
+	eq("돌진/도약 블록 2회", moveCount, 2)
+end
+
 print(string.format("\n결과: %d 통과 / %d 실패", passed, failed))
 if failed > 0 then
 	error("테스트 실패")
