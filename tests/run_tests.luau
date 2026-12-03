@@ -11,6 +11,7 @@
 	  4) 스킬       : 쿨다운, 배리어 흡수, 슈퍼 점프 슬로우 모션
 	  5) 포즈       : 달리기 교차, 슬라이드 자세, 점프 접기, 블렌드
 	  6) 봇 주행    : 실제 코스를 봇이 달려 완주 가능한지 (난이도 곡선 포함)
+	  7) 아바타     : 내 로블록스 R6 아바타의 관절 이름 매핑이 포즈 라이브러리와 맞는지
 ]]
 
 local Config = require("../src/shared/Config")
@@ -19,6 +20,7 @@ local RunnerWorld = require("../src/shared/RunnerWorld")
 local Physics = require("../src/shared/RunnerPhysics")
 local Skills = require("../src/shared/SkillState")
 local PoseLibrary = require("../src/shared/PoseLibrary")
+local AvatarRig = require("../src/shared/AvatarRig")
 
 local R = Config.Runner
 local H = Config.Hazard
@@ -601,6 +603,72 @@ do
 	check(string.format("4분 장기 주행 완주 (%.0f m)", longState.distance / 3), survivedLong)
 	check("벽차기 구간을 실제로 통과한다", wallJumps >= 10, string.format("벽차기 %d회", wallJumps))
 	check("슬라이드 구간을 실제로 통과한다", slides >= 8, string.format("슬라이드 %d회", slides))
+end
+
+print("\n[7] 아바타 리그 규약")
+-- ────────────────────────────────────────────────────────
+do
+	-- 내 로블록스 아바타는 Players:CreateHumanoidModelFromDescription(desc, R6) 로 만든다.
+	-- 그 결과의 Motor6D 이름이 ProceduralAnimator 의 키(root/neck/larm/rarm/lleg/rleg)와
+	-- 정확히 연결되는지, 포즈 라이브러리의 관절을 하나도 빠뜨리지 않는지 확인한다.
+	eq("R6 관절은 6개", #AvatarRig.JOINTS, 6)
+	eq("포즈 키도 6개", #AvatarRig.KEYS, 6)
+
+	local mapped = {}
+	for _, def in AvatarRig.JOINTS do
+		mapped[def.key] = def.name
+	end
+	for _, key in PoseLibrary.JOINTS do
+		check(string.format("PoseLibrary 키 '%s' 를 아바타 리그가 채운다", key), mapped[key] ~= nil)
+	end
+
+	local produced = {
+		["RootJoint"] = "root",
+		["Neck"] = "neck",
+		["Left Shoulder"] = "larm",
+		["Right Shoulder"] = "rarm",
+		["Left Hip"] = "lleg",
+		["Right Hip"] = "rleg",
+	}
+	for name, key in produced do
+		eq(string.format("실제 R6 이름 '%s' → %s", name, key), AvatarRig.keyFor(name), key)
+	end
+
+	-- 공백/대소문자가 달라도(다른 도구가 만든 리그) 같은 관절로 묶는다
+	eq("'LeftShoulder' (공백 없음) → larm", AvatarRig.keyFor("LeftShoulder"), "larm")
+	eq("'right hip' (소문자) → rleg", AvatarRig.keyFor("right hip"), "rleg")
+	eq("모르는 이름은 nil (장식 파트를 관절로 착각하지 않음)", AvatarRig.keyFor("Tail"), nil)
+	eq("관절 이름이 nil 이면 nil", AvatarRig.keyFor(nil), nil)
+
+	-- R6 표준 관절 기준점 (Torso 중심, 정면 -Z)
+	local standard = AvatarRig.STANDARD
+	local function near3(name: string, actual: { number }, x: number, y: number, z: number)
+		check(
+			string.format("%s 기준점 (%.1f, %.1f, %.1f)", name, x, y, z),
+			actual[1] == x and actual[2] == y and actual[3] == z,
+			string.format("실제 (%.2f, %.2f, %.2f)", actual[1], actual[2], actual[3])
+		)
+	end
+	near3("RootJoint C0", standard.root.c0, 0, 0, 0)
+	near3("Neck C0", standard.neck.c0, 0, 1, 0)
+	near3("Neck C1", standard.neck.c1, 0, -0.5, 0)
+	near3("Left Shoulder C0", standard.larm.c0, -1, 0.5, 0)
+	near3("Right Shoulder C0", standard.rarm.c0, 1, 0.5, 0)
+	near3("Left Hip C0", standard.lleg.c0, -0.5, -1, 0)
+	near3("Right Hip C0", standard.rleg.c0, 0.5, -1, 0)
+
+	-- 파트 이름도 R6 표준 그대로여야 클라이언트가 찾을 수 있다
+	eq("R6 파트는 7개", #AvatarRig.PARTS, 7)
+	local partNames = {}
+	for _, name in AvatarRig.PARTS do
+		partNames[name] = true
+	end
+	for _, name in { "HumanoidRootPart", "Torso", "Head", "Left Arm", "Right Arm", "Left Leg", "Right Leg" } do
+		check(string.format("R6 파트 '%s'", name), partNames[name] == true)
+	end
+
+	local missing = AvatarRig.missing({ root = true, neck = true })
+	eq("빠진 관절 4개를 찾아낸다", #missing, 4)
 end
 
 print(string.format("\n결과: %d 통과 / %d 실패", passed, failed))

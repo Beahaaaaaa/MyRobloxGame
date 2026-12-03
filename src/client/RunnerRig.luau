@@ -2,16 +2,25 @@
 --[[
 	🦖 R6 러너 리그 (클라이언트 전용)
 
-	아바타 설정이 R15 여도 상관없이, 여기서 만드는 것은 100% R6 규격이다.
+	두 가지 방법으로 만든다. 둘 다 인터페이스가 완전히 같다.
+
+	  · Rig.new(workspace)              : 기본 초록 공룡 더미 (아바타가 오기 전 · 아바타 실패 시)
+	  · Rig.fromModel(template, parent) : 서버가 HumanoidDescription 으로 만든 "내 로블록스 R6 아바타"
+
+	어느 쪽이든 100% R6 규격이다.
 	  HumanoidRootPart · Torso · Head · Left/Right Arm · Left/Right Leg
 	  RootJoint · Neck · Left/Right Shoulder · Left/Right Hip  (전부 Motor6D)
 
 	정면은 로컬 -Z, 위는 +Y. HumanoidRootPart 를 Anchor 해 두고 Motor6D 의 C0 를
 	매 프레임 바꿔 "관절 애니메이션"을 만든다 (에셋 ID 없음).
+
+	joints[key] = { motor = Motor6D, c0 = 기본 C0, c1 = 기본 C1 }
+	  key = root · neck · larm · rarm · lleg · rleg  (PoseLibrary / ProceduralAnimator 와 동일)
 ]]
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
+local AvatarRig = require(Shared.AvatarRig)
 
 local Rig = {}
 Rig.__index = Rig
@@ -89,6 +98,59 @@ local function weld(part: BasePart, target: BasePart, oldCFrame: CFrame)
 	constraint.Parent = part
 end
 
+-- 루트(몸통 중심)에서 발끝까지 거리. 스터드 3 이 R6 표준이지만
+-- 체형이 큰 R6 아바타도 땅에 정확히 서도록 실제 모델에서 잰다.
+local function measureGroundOffset(model: Model, root: BasePart): number
+	local ok, cf, size = pcall(function()
+		return model:GetBoundingBox()
+	end)
+	if ok and cf and size then
+		local bottom = cf.Position.Y - size.Y * 0.5
+		local offset = root.Position.Y - bottom
+		if offset == offset then -- NaN 방지
+			return math.clamp(offset, 2.5, 6)
+		end
+	end
+	return 3
+end
+
+-- 대쉬 잔상용 트레일 + 스킬 발광 (공룡/아바타 공통)
+local function buildEffects(model: Model, torso: BasePart): (Trail, Highlight)
+	local attachA = Instance.new("Attachment")
+	attachA.Position = Vector3.new(0, 0.9, 0)
+	attachA.Parent = torso
+	local attachB = Instance.new("Attachment")
+	attachB.Position = Vector3.new(0, -0.9, 0)
+	attachB.Parent = torso
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = attachA
+	trail.Attachment1 = attachB
+	trail.Lifetime = 0.35
+	trail.MinLength = 0.2
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	trail.Color = ColorSequence.new(Config.Skills.dash.color)
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Enabled = false
+	trail.Parent = torso
+
+	local highlight = Instance.new("Highlight")
+	highlight.FillColor = Config.Skills.dash.color
+	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+	highlight.FillTransparency = 0.65
+	highlight.OutlineTransparency = 0.2
+	highlight.Enabled = false
+	highlight.Parent = model
+
+	return trail, highlight
+end
+
+-- ── 기본 공룡 더미 ───────────────────────────────────────
 function Rig.new(parent: Instance?): any
 	local self = setmetatable({}, Rig)
 
@@ -183,40 +245,10 @@ function Rig.new(parent: Instance?): any
 	rightEye.Parent = model
 	weld(rightEye, head, CFrame.new(0.42, 0.16, -0.52))
 
-	-- 대쉬 잔상용 트레일
-	local attachA = Instance.new("Attachment")
-	attachA.Position = Vector3.new(0, 0.9, 0)
-	attachA.Parent = torso
-	local attachB = Instance.new("Attachment")
-	attachB.Position = Vector3.new(0, -0.9, 0)
-	attachB.Parent = torso
-	local trail = Instance.new("Trail")
-	trail.Attachment0 = attachA
-	trail.Attachment1 = attachB
-	trail.Lifetime = 0.35
-	trail.MinLength = 0.2
-	trail.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	trail.Color = ColorSequence.new(Config.Skills.dash.color)
-	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.35),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	trail.Enabled = false
-	trail.Parent = torso
-
-	-- 스킬 발동 시 몸을 감싸는 발광
-	local highlight = Instance.new("Highlight")
-	highlight.FillColor = Config.Skills.dash.color
-	highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-	highlight.FillTransparency = 0.65
-	highlight.OutlineTransparency = 0.2
-	highlight.Enabled = false
-	highlight.Parent = model
+	local trail, highlight = buildEffects(model, torso)
 
 	model.PrimaryPart = root
+	self.groundOffset = measureGroundOffset(model, root)
 	model.Parent = parent or workspace
 
 	self.model = model
@@ -227,6 +259,126 @@ function Rig.new(parent: Instance?): any
 	self.head = head
 	self.trail = trail
 	self.highlight = highlight
+	self.source = "dino"
+
+	return self
+end
+
+-- ── 내 로블록스 아바타 (서버가 만든 R6 템플릿 복제) ──────
+local function findMotor(model: Model, def: any): Motor6D?
+	local direct = model:FindFirstChild(def.name, true)
+	if direct and direct:IsA("Motor6D") then
+		return direct
+	end
+	-- 이름 표기가 조금 달라도(공백/대소문자) 같은 관절로 묶는다
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("Motor6D") and AvatarRig.keyFor(descendant.Name) == def.key then
+			return descendant
+		end
+	end
+	return nil
+end
+
+function Rig.fromModel(template: Model, parent: Instance?): any
+	if not template or not template:IsA("Model") then
+		return nil
+	end
+
+	local ok, clone = pcall(function()
+		return template:Clone()
+	end)
+	if not ok or not clone then
+		return nil
+	end
+	local model = clone
+	model.Name = "RunnerAvatarRig"
+
+	-- 관절 애니메이션을 방해하는 것들 정리 (서버에서도 했지만 복제본 기준으로 한 번 더)
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("LuaSourceContainer") or descendant:IsA("Animator") then
+			descendant:Destroy()
+		elseif descendant:IsA("BasePart") then
+			descendant.Anchored = false
+			descendant.CanCollide = false
+			descendant.CanTouch = false
+			descendant.CanQuery = false
+			descendant.Massless = true
+		end
+	end
+
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		humanoid.DisplayName = ""
+		humanoid.AutoRotate = false
+		humanoid.WalkSpeed = 0
+		humanoid.UseJumpPower = true
+		humanoid.JumpPower = 0
+		humanoid.PlatformStand = true
+		humanoid.EvaluateStateMachine = false
+		humanoid.RequiresNeck = false
+		humanoid.BreakJointsOnDeath = false
+		humanoid.MaxHealth = 1e9
+		humanoid.Health = 1e9
+	end
+
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local torso = model:FindFirstChild("Torso")
+	local head = model:FindFirstChild("Head")
+	if not (root and root:IsA("BasePart")) or not (torso and torso:IsA("BasePart")) then
+		model:Destroy()
+		return nil
+	end
+	root.Anchored = true
+	root.Transparency = 1
+	model.PrimaryPart = root
+
+	-- 실제 모델의 Motor6D 에서 기본 C0/C1 을 그대로 읽는다 (아바타 체형이 달라도 안전)
+	local joints = {}
+	local missing = {}
+	for _, def in AvatarRig.JOINTS do
+		local motor = findMotor(model, def)
+		if motor then
+			joints[def.key] = { motor = motor, c0 = motor.C0, c1 = motor.C1 }
+		else
+			table.insert(missing, def.name)
+		end
+	end
+
+	if not joints.root or not joints.neck then
+		warn("[RunnerRig] R6 관절을 찾지 못했습니다 (RootJoint/Neck) — 기본 리그를 유지합니다")
+		model:Destroy()
+		return nil
+	end
+	if #missing > 0 then
+		warn(string.format("[RunnerRig] 빠진 R6 관절: %s", table.concat(missing, ", ")))
+	end
+
+	local trail, highlight = buildEffects(model, torso)
+
+	local groundOffset = measureGroundOffset(model, root)
+	model.Parent = parent or workspace
+
+	local self = setmetatable({}, Rig)
+	self.groundOffset = groundOffset
+	self.model = model
+	self.parts = {
+		["HumanoidRootPart"] = root,
+		["Torso"] = torso,
+		["Head"] = head,
+		["Left Arm"] = model:FindFirstChild("Left Arm"),
+		["Right Arm"] = model:FindFirstChild("Right Arm"),
+		["Left Leg"] = model:FindFirstChild("Left Leg"),
+		["Right Leg"] = model:FindFirstChild("Right Leg"),
+	}
+	self.joints = joints
+	self.root = root
+	self.torso = torso
+	self.head = head
+	self.trail = trail
+	self.highlight = highlight
+	self.source = "avatar"
 
 	return self
 end
@@ -236,10 +388,15 @@ function Rig:setRootCFrame(cframe: CFrame)
 end
 
 function Rig:setTrail(enabled: boolean)
-	self.trail.Enabled = enabled
+	if self.trail then
+		self.trail.Enabled = enabled
+	end
 end
 
 function Rig:setGlow(enabled: boolean, color: Color3?)
+	if not self.highlight then
+		return
+	end
 	if color then
 		self.highlight.FillColor = color
 	end

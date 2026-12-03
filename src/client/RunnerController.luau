@@ -39,6 +39,7 @@ function Controller.new(): any
 	self.hud = Hud.new()
 	self.renderer = ChunkRenderer.new()
 	self.rig = RunnerRig.new(workspace)
+	self.rigSource = "dino"
 	self.animator = ProceduralAnimator.new(self.rig)
 	self.camera = CameraController.new()
 	self.vfx = Vfx.new()
@@ -55,8 +56,69 @@ function Controller.new(): any
 
 	self:_wire()
 	self:_connectRemotes()
+	self:_requestAvatar()
 	self:_newRun(true)
 	return self
+end
+
+-- ── 내 로블록스 R6 아바타 ────────────────────────────────
+-- 서버가 HumanoidDescription 으로 만든 R6 템플릿을 받아 복제한다.
+-- 오기 전까지는 기본 공룡 더미로 바로 달리고, 도착하면 같은 자리에서 갈아끼운다.
+function Controller:_requestAvatar()
+	task.spawn(function()
+		local okRemote, remote = pcall(Remotes.get, "Avatar")
+		local okRequest, request = pcall(Remotes.get, "AvatarRequest")
+		if not okRemote or not okRequest or not remote or not request then
+			return
+		end
+		self.avatarRemote = remote
+		self.avatarRequest = request
+		remote.OnClientEvent:Connect(function(template, source)
+			self:_useAvatar(template, source)
+		end)
+		request:FireServer()
+	end)
+end
+
+function Controller:_useAvatar(template: any, source: string?)
+	if self.rigSource == "avatar" then
+		return
+	end
+	local ok, rig = pcall(function()
+		return RunnerRig.fromModel(template, workspace)
+	end)
+	if not ok or not rig then
+		self.avatarTries = (self.avatarTries or 0) + 1
+		if self.avatarTries <= 2 and self.avatarRequest then
+			task.delay(2, function()
+				pcall(function()
+					self.avatarRequest:FireServer()
+				end)
+			end)
+		end
+		return
+	end
+
+	local previous = self.rig
+	local cframe = previous.root.CFrame
+	-- 대쉬 잔상 / 배리어 발광 상태를 그대로 이어받는다
+	if previous.trail and previous.trail.Enabled then
+		rig:setTrail(true)
+	end
+	if previous.highlight and previous.highlight.Enabled then
+		rig:setGlow(true, previous.highlight.FillColor)
+	end
+
+	self.rig = rig
+	self.rigSource = "avatar"
+	self.animator:setRig(rig)
+	rig:setRootCFrame(cframe)
+	self.animator:apply()
+	previous:destroy()
+
+	if source == "user" then
+		self.hud:toast("내 아바타로 달린다! 🦖")
+	end
 end
 
 function Controller:_wire()
@@ -222,7 +284,7 @@ end
 
 function Controller:_placeRig(lift: number)
 	local x = self.state.x
-	local y = self.state.y + 3 + (lift or 0)
+	local y = self.state.y + (self.rig.groundOffset or 3) + (lift or 0)
 	self.rig:setRootCFrame(CFrame.lookAt(Vector3.new(x, y, 0), Vector3.new(x + 1, y, 0)))
 end
 

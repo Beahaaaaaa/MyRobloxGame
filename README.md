@@ -3,8 +3,11 @@
 인터넷이 끊겼을 때 나오는 그 공룡 게임을 **로블록스 R6 관절 애니메이션 + 2D 횡스크롤**로 업그레이드한 무한 러너입니다.
 에셋 ID 하나 없이 `Motor6D` 관절을 매 프레임 직접 돌려서 달리고, 구르고, 벽을 차고, 미끄러집니다.
 
-- **R6 강제**: 스튜디오 아바타가 R15여도 상관없습니다. 클라이언트가 `Torso · Head · Left/Right Arm · Left/Right Leg` +
-  `RootJoint · Neck · Left/Right Shoulder · Left/Right Hip` 로 이루어진 **진짜 R6 관절 리그**를 만들어 달립니다.
+- **내 로블록스 아바타를 R6 로**: 접속하면 서버가 `HumanoidDescription` 으로 내 아바타를 읽어 **반드시 R6 모델**로 만들고,
+  클라이언트가 그걸 복제해 달립니다. 옷·머리·액세서리 그대로 R6 관절 애니메이션이 작동합니다.
+  (아바타 조회가 실패하거나 Studio 로컬 테스트면 기본 초록 공룡 더미로 바로 달립니다.)
+- **R6 강제**: 스튜디오 아바타가 R15여도 상관없습니다. `Torso · Head · Left/Right Arm · Left/Right Leg` +
+  `RootJoint · Neck · Left/Right Shoulder · Left/Right Hip` 로 이루어진 **진짜 R6 관절 리그**로 달립니다.
 - **2D 고정 카메라**: `CameraType = Scriptable`, Z축 고정. X는 살짝 앞을 보고, Y는 부드럽게 따라가고, 빨라지면 줌 아웃 + 착지/벽차기 셰이크.
 - **무한 모드**: X축으로 청크를 계속 만들고 지나간 청크는 자동 삭제. 거리에 따라 속도가 오르고 코스가 어려워집니다.
 - **주야간 전환**: 점수가 오르면 낮 → 노을 → 밤으로 `Lighting.ClockTime`이 흐릅니다 (공룡 게임 감성).
@@ -60,10 +63,12 @@ rojo build -o MyRobloxGame.rbxlx
 ```
 
 1. Roblox Studio 에서 새 Baseplate 를 열고 **Rojo 플러그인 → Connect**.
-2. **Play** — 아바타는 만들어지지 않고(`Players.CharacterAutoLoads = false`), 클라이언트가 R6 리그를 직접 세웁니다.
+2. **Play** — 기본 캐릭터는 스폰되지 않고(`Players.CharacterAutoLoads = false`), 클라이언트가 `R6` 리그를 세웁니다.
+   서버가 내 아바타를 R6 로 만들어 보내면 1~3초 안에 공룡 더미가 **내 아바타**로 바뀝니다.
 3. 시작 화면에서 **SPACE** 또는 **출발 버튼**을 누르면 달리기 시작.
 
 > Studio 아바타 설정(R15/R6), 스폰 위치, 기본 카메라와 전부 무관하게 동작합니다.
+> Studio 로컬 플레이(`UserId <= 0`)나 아바타 조회 실패 때는 기본 R6 아바타/공룡 더미로 달립니다.
 
 ---
 
@@ -79,14 +84,16 @@ src/
     RunnerPhysics.luau        # 달리기/점프/더블점프/슬라이드/벽차기/패드/낭사/코인/무적
     SkillState.luau           # 스킬 쿨다운·지속시간·모디파이어·배리어 흡수
     PoseLibrary.luau          # R6 관절 포즈(라디안) — 달리기/점프/슬라이드/벽타기/대쉬/사망
-    Remotes.luau              # SubmitRun / RunResult / Leaderboard 규약
+    AvatarRig.luau            # 내 R6 아바타의 Motor6D 이름 → 포즈 키(root/neck/larm/...) 매핑
+    Remotes.luau              # SubmitRun / RunResult / Leaderboard / Avatar 규약
   server/
-    init.server.luau          # 아바타 차단, 리더스탯, 기록 서비스 연결
+    init.server.luau          # 기본 캐릭터 차단, 리더스탯, 기록·아바타 서비스 연결
+    AvatarService.luau        # HumanoidDescription → R6 아바타 템플릿 생성·전달
     RecordService.luau        # 최고 거리/코인 저장(DataStore, 실패 시 메모리), 상위 10명
   client/
     init.client.luau          # 진입점
-    RunnerController.luau     # 게임 루프 (ready → running → over)
-    RunnerRig.luau            # R6 리그 생성 (Motor6D 6개 + 공룡 소품)
+    RunnerController.luau     # 게임 루프 (ready → running → over), 공룡 더미 → 내 아바타 교체
+    RunnerRig.luau            # R6 리그 생성 (공룡 더미 / 내 아바타 복제, Motor6D 6개)
     ProceduralAnimator.luau   # 포즈 → Motor6D C0 보간, 더블점프 앞구르기, 착지 스쿼시
     ChunkRenderer.luau        # 청크 → 파트 (장애물/코인/배경), 지나간 청크 제거
     CameraController.luau     # 2D 고정 카메라, 줌/셰이크
@@ -95,7 +102,7 @@ src/
     SkyController.luau        # 거리에 따른 낮 → 노을 → 밤
     Vfx.luau                  # 먼지, 링, 코인 반짝임, 대쉬 잔상
 tests/
-  run_tests.luau              # 순수 Luau 테스트 87개 (봇 주행 포함)
+  run_tests.luau              # 순수 Luau 테스트 121개 (봇 주행·아바타 관절 매핑 포함)
 ```
 
 ### 왜 클라이언트가 이동을 계산하나
@@ -118,6 +125,8 @@ luau tests/run_tests.luau
   벽 막힘 → 벽차기 → 16스터드 벽 통과, Z자 벽 반대 방향 튕김, 낭사, 패드 31스터드, 코인, 대쉬 무적·분쇄
 - 스킬: 쿨다운, 배리어 1회 흡수, 슈퍼 점프 + 슬로우 모션 0.42
 - 포즈: 달리기 교차, 슬라이드 자세, 점프 접기, 벽타기 기울기, 블렌드
+- 아바타: R6 관절 이름 매핑(`Left Shoulder → larm` 등)이 포즈 라이브러리 6관절을 모두 채우는지,
+  R6 표준 관절 기준점·파트 이름이 맞는지
 - **봇 주행**: 여러 시드로 실제 코스를 달려 90초/4분 완주(수 km) 확인 — 코스가 클리어 가능함을 보장
 
 ---

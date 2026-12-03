@@ -6,6 +6,8 @@
 	  SubmitRun(distanceStuds, coins)  → 서버가 기록 갱신 후 RunResult 로 응답
 	  RunResult({ best, coins, rank, personalBest, isRecord })
 	  Leaderboard({ {name, distance, coins}, ... })  상위 10명
+	  AvatarRequest()                  → 내 R6 아바타 템플릿 달라
+	  Avatar(model, "user"|"fallback") → 복제해서 달릴 R6 모델 (실패 시 아예 오지 않음)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +19,9 @@ Remotes.EVENTS = {
 	SubmitRun = "SubmitRun",
 	RunResult = "RunResult",
 	Leaderboard = "Leaderboard",
+	-- 아바타: 클라이언트가 요청하면(AvatarRequest) 서버가 자기 R6 아바타 템플릿을 보내준다(Avatar)
+	AvatarRequest = "AvatarRequest",
+	Avatar = "Avatar",
 }
 
 function Remotes.serverFolder(): Folder

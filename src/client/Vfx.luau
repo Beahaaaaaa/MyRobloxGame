@@ -121,6 +121,8 @@ function Vfx:ghost(model: Model, color: Color3)
 			descendant.CastShadow = false
 		elseif descendant:IsA("Motor6D") then
 			descendant:Destroy()
+		elseif descendant:IsA("Humanoid") or descendant:IsA("HumanoidDescription") then
+			descendant:Destroy()
 		elseif descendant:IsA("Trail") or descendant:IsA("Highlight") then
 			descendant:Destroy()
 		end

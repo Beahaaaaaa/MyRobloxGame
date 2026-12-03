@@ -17,6 +17,14 @@ Animator.__index = Animator
 
 local SPIN_TIME = 0.52
 
+-- 실제 R6 아바타의 Motor6D.C0 에는 회전(관절 축)이 같이 들어 있다 (공룡 더미는 전부 항등).
+-- 그래서 포즈 회전을 "부모(몸통) 기준 축"으로 앞에 곱해 준다.
+--   기본 C0 를 그대로 두고 (p, A * R0) 로 만들면, 더미처럼 R0=항등일 때는 예전과 완전히 같고
+--   실제 아바타에서는 팔/다리가 좌우가 아니라 앞뒤로 흔들린다.
+local function posedC0(base: CFrame, rotation: CFrame): CFrame
+	return CFrame.new(base.Position) * rotation * base.Rotation
+end
+
 function Animator.new(rig: any): any
 	return setmetatable({
 		rig = rig,
@@ -36,6 +44,12 @@ function Animator:reset()
 	self.spinTimer = 0
 	self.squash = 0
 	self.kickTimer = 0
+	self:apply()
+end
+
+-- 공룡 더미 → 내 아바타처럼 리그가 갈아끼워져도 포즈 상태를 그대로 이어간다
+function Animator:setRig(rig: any)
+	self.rig = rig
 	self:apply()
 end
 
@@ -102,7 +116,7 @@ function Animator:apply()
 			if key == "root" then
 				pitch += pose.spin or 0
 			end
-			joint.motor.C0 = joint.c0 * CFrame.Angles(pitch, angles.yaw, angles.roll)
+			joint.motor.C0 = posedC0(joint.c0, CFrame.Angles(pitch, angles.yaw, angles.roll))
 		end
 	end
 end
