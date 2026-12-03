@@ -11,6 +11,9 @@ Camera.__index = Camera
 
 function Camera.new(): any
 	local cam = workspace.CurrentCamera
+	if not cam then
+		cam = workspace:WaitForChild("Camera", 10)
+	end
 	cam.CameraType = Enum.CameraType.Scriptable
 	cam.FieldOfView = 52
 	local self = setmetatable({
@@ -36,7 +39,10 @@ end
 
 function Camera:update(dt: number, x: number, y: number, speedRatio: number, dead: boolean): any
 	self.time += dt
-	if self.cam.CameraType ~= Enum.CameraType.Scriptable then
+	if not self.cam or not self.cam.Parent then
+		self.cam = workspace.CurrentCamera
+	end
+	if self.cam and self.cam.CameraType ~= Enum.CameraType.Scriptable then
 		self.cam.CameraType = Enum.CameraType.Scriptable
 	end
 	local ahead = 11 + speedRatio * 20
