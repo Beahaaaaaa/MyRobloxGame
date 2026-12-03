@@ -100,6 +100,13 @@ function WorldSetup.buildArena()
 	arena.Name = "Arena"
 	arena.Parent = Workspace
 
+	-- 기존 SpawnLocation 이 있으면 끄고, 우리 훈련장 스폰만 쓴다.
+	for _, descendant in Workspace:GetDescendants() do
+		if descendant:IsA("SpawnLocation") then
+			descendant.Enabled = false
+		end
+	end
+
 	-- 바닥
 	local floor = makePart("ArenaFloor", Vector3.new(110, 2, 110), Vector3.new(0, -0.98, -8), Color3.fromRGB(58, 56, 64), Enum.Material.Slate, arena)
 	floor.CanCollide = true
