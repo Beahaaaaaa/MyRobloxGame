@@ -13,10 +13,82 @@
       }
     },
     "StarterPlayer": {
+      "$properties": {
+        "CharacterWalkSpeed": 20,
+        "CharacterJumpPower": 55,
+        "EnableMouseLockOption": true,
+        "CameraMaxZoomDistance": 26,
+        "CameraMinZoomDistance": 4
+      },
       "StarterPlayerScripts": {
         "Client": {
           "$path": "src/client"
         }
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "ClockTime": 17.4,
+        "Brightness": 2.4,
+        "Ambient": [0.25, 0.26, 0.31],
+        "OutdoorAmbient": [0.44, 0.45, 0.54],
+        "EnvironmentDiffuseScale": 0.45,
+        "EnvironmentSpecularScale": 0.35,
+        "GlobalShadows": true,
+        "FogEnd": 900,
+        "FogStart": 120,
+        "FogColor": [0.59, 0.55, 0.59],
+        "ExposureCompensation": 0.05,
+        "ShadowSoftness": 0.35
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.34,
+          "Offset": 0.15,
+          "Color": [0.78, 0.75, 0.8],
+          "Decay": [0.47, 0.41, 0.55],
+          "Glare": 0.25,
+          "Haze": 1.4
+        }
+      },
+      "BloomEffect": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.65,
+          "Size": 32,
+          "Threshold": 1.1
+        }
+      },
+      "ColorCorrectionEffect": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Brightness": -0.02,
+          "Contrast": 0.14,
+          "Saturation": 0.12,
+          "TintColor": [1, 0.96, 0.93]
+        }
+      },
+      "SunRaysEffect": {
+        "$className": "SunRaysEffect",
+        "$properties": {
+          "Intensity": 0.08,
+          "Spread": 0.9
+        }
+      },
+      "DepthOfFieldEffect": {
+        "$className": "DepthOfFieldEffect",
+        "$properties": {
+          "FarIntensity": 0.12,
+          "FocusDistance": 55,
+          "InFocusRadius": 60,
+          "NearIntensity": 0.05
+        }
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false
       }
     }
   }

@@ -1,8 +1,11 @@
 # Project place file
 /MyRobloxGame.rbxlx
+/*.rbxlx
+/*.rbxl
 
 # Roblox Studio lock files
 /*.rbxlx.lock
 /*.rbxl.lock
 
 sourcemap.json
+.tests-out/
