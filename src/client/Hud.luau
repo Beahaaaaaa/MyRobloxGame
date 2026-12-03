@@ -1,352 +1,506 @@
 --!nonstrict
 --[[
-	HUD: 체력 · 콤보/KO · 스킬 슬롯(1~4) · 상태 안내 · 모바일 버튼
+	🦖 HUD — 거리/코인/최고기록, 스킬 쿨다운, 모바일 버튼, 시작·게임오버 화면
+
+	PC: 하단 버튼을 눌러도 되고 키보드로도 된다. 모바일: 화면 아래 버튼이 전부.
+	게임오버 후 0.2초만 지나면 스페이스/버튼으로 즉시 재시작.
 ]]
 
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared.Remotes)
-local Ui = require(script.Parent.Ui)
-
-local player = Players.LocalPlayer
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local Config = require(Shared.Config)
 
 local Hud = {}
 Hud.__index = Hud
 
-local function formatCooldown(seconds: number): string
-	if seconds <= 0 then
-		return ""
+local FONT_BLACK = Enum.Font.GothamBlack
+local FONT_BOLD = Enum.Font.GothamBold
+local FONT_MEDIUM = Enum.Font.GothamMedium
+
+local COL_BG = Color3.fromRGB(14, 16, 26)
+local COL_PANEL = Color3.fromRGB(24, 27, 40)
+local COL_ACCENT = Color3.fromRGB(120, 235, 255)
+local COL_GOLD = Color3.fromRGB(255, 212, 60)
+local COL_TEXT = Color3.fromRGB(238, 242, 255)
+local COL_DIM = Color3.fromRGB(150, 160, 186)
+local COL_DANGER = Color3.fromRGB(255, 92, 120)
+
+local function new(class: string, props: any, parent: Instance?): any
+	local instance = Instance.new(class)
+	for key, value in props do
+		instance[key] = value
 	end
-	if seconds >= 1 then
-		return string.format("%.1f", seconds)
-	end
-	return string.format("%.1f", seconds)
+	instance.Parent = parent
+	return instance
 end
 
-function Hud.new(actions: any)
+local function corner(radius: number, parent: Instance)
+	new("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
+end
+
+local function stroke(color: Color3, thickness: number, parent: Instance, transparency: number?)
+	local ui = new("UIStroke", { Color = color, Thickness = thickness, Transparency = transparency or 0 }, parent)
+	ui.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	return ui
+end
+
+local function label(text: string, size: UDim2, position: UDim2, font: Enum.Font, textSize: number, color: Color3, parent: Instance): TextLabel
+	return new("TextLabel", {
+		Text = text,
+		Size = size,
+		Position = position,
+		BackgroundTransparency = 1,
+		Font = font,
+		TextSize = textSize,
+		TextColor3 = color,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	}, parent)
+end
+
+function Hud.new(): any
 	local self = setmetatable({}, Hud)
-	self.actions = actions or {}
-	self.slotFrames = {}
-
-	local playerGui = player:WaitForChild("PlayerGui")
-
+	local player = Players.LocalPlayer
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "K3Hud"
+	gui.Name = "RunnerHud"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = 10
-	gui.Parent = playerGui
+	gui.Parent = player:WaitForChild("PlayerGui")
+
 	self.gui = gui
+	self.onJump = nil
+	self.onSlide = nil
+	self.onSkill = nil
+	self.onStart = nil
+	self.onRestart = nil
+	self.restartAt = math.huge
+	self.started = false
 
-	-- 체력
-	local healthBack = Ui.roundFrame({
-		Position = UDim2.new(0, 22, 1, -108),
-		Size = UDim2.new(0, 280, 0, 20),
-		BackgroundColor3 = Color3.fromRGB(24, 24, 30),
-		BackgroundTransparency = 0.25,
-		Parent = gui,
-	})
-	Ui.corner(healthBack, 10)
-	Ui.stroke(healthBack, Color3.fromRGB(70, 76, 92), 1, 0.4)
-
-	local healthFill = Ui.roundFrame({
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.fromRGB(230, 70, 80),
-		Parent = healthBack,
-	})
-	Ui.corner(healthFill, 10)
-	self.healthFill = healthFill
-
-	local healthText = Ui.text({
-		Size = UDim2.fromScale(1, 1),
-		Text = "100 / 100",
-		TextSize = 13,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Enum.Font.GothamBold,
-		Parent = healthBack,
-	})
-	self.healthText = healthText
-
-	local statsLabel = Ui.text({
-		Position = UDim2.new(0, 24, 1, -128),
-		Size = UDim2.new(0, 280, 0, 18),
-		Text = "KO 0  ·  콤보 0",
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(255, 220, 150),
-		Parent = gui,
-	})
-	self.statsLabel = statsLabel
-
-	-- 스킬 슬롯
-	local slotHolder = Ui.roundFrame({
-		Position = UDim2.new(0.5, -230, 1, -104),
-		Size = UDim2.new(0, 460, 0, 62),
-		BackgroundTransparency = 1,
-		Parent = gui,
-	})
-	Ui.list(slotHolder, Enum.FillDirection.Horizontal, 8, nil)
-
-	for slot = 1, 4 do
-		local frame = Ui.button("", {
-			Size = UDim2.new(0, 109, 1, 0),
-			BackgroundColor3 = Color3.fromRGB(32, 34, 44),
-			Text = "",
-			LayoutOrder = slot,
-			Parent = slotHolder,
-		})
-		Ui.stroke(frame, Color3.fromRGB(88, 94, 112), 1, 0.35)
-
-		local key = Ui.text({
-			Position = UDim2.fromOffset(8, 5),
-			Size = UDim2.fromOffset(22, 22),
-			Text = tostring(slot),
-			TextSize = 13,
-			Font = Enum.Font.GothamBlack,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextColor3 = Color3.fromRGB(255, 230, 160),
-			Parent = frame,
-		})
-
-		local title = Ui.text({
-			Position = UDim2.fromOffset(30, 6),
-			Size = UDim2.new(1, -34, 0, 16),
-			Text = "빈 슬롯",
-			TextSize = 12,
-			Font = Enum.Font.GothamBold,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = frame,
-		})
-
-		local sub = Ui.text({
-			Position = UDim2.fromOffset(10, 30),
-			Size = UDim2.new(1, -20, 0, 22),
-			Text = "B 키로 편집",
-			TextSize = 11,
-			TextColor3 = Color3.fromRGB(150, 156, 172),
-			Parent = frame,
-		})
-
-		local cooldownCover = Ui.roundFrame({
-			Size = UDim2.fromScale(1, 0),
-			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.fromScale(0, 1),
-			BackgroundColor3 = Color3.fromRGB(15, 15, 20),
-			BackgroundTransparency = 0.25,
-			Visible = false,
-			Parent = frame,
-		})
-		Ui.corner(cooldownCover, 8)
-
-		local cooldownText = Ui.text({
-			Size = UDim2.fromScale(1, 1),
-			Text = "",
-			TextSize = 20,
-			Font = Enum.Font.GothamBlack,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			Parent = cooldownCover,
-		})
-
-		frame.MouseButton1Click:Connect(function()
-			if self.actions.onActivateSlot then
-				self.actions.onActivateSlot(slot)
-			end
-		end)
-
-		self.slotFrames[slot] = {
-			frame = frame,
-			title = title,
-			sub = sub,
-			cover = cooldownCover,
-			cooldownText = cooldownText,
-			key = key,
-		}
-	end
-
-	-- 상단 조작 안내
-	local hint = Ui.text({
-		Position = UDim2.new(0.5, -300, 0, 14),
-		Size = UDim2.new(0, 600, 0, 20),
-		Text = "M1 공격  ·  Q 대쉬  ·  F 가드/패리  ·  B 블록 에디터  ·  1~4 스킬",
-		TextSize = 13,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextColor3 = Color3.fromRGB(235, 240, 250),
-		TextTransparency = 0.15,
-		Parent = gui,
-	})
-	self.hint = hint
-	task.delay(14, function()
-		local tween = game:GetService("TweenService"):Create(hint, TweenInfo.new(1.2), { TextTransparency = 1 })
-		tween:Play()
-	end)
-
-	-- 상태 배너 (스턴/잡힘/패리)
-	local banner = Ui.text({
-		Position = UDim2.new(0.5, -220, 0.62, 0),
-		Size = UDim2.new(0, 440, 0, 34),
-		Text = "",
-		TextSize = 24,
-		Font = Enum.Font.GothamBlack,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextStrokeTransparency = 0.35,
-		TextTransparency = 1,
-		Parent = gui,
-	})
-	self.banner = banner
-
-	-- 대쉬 쿨다운 표시 (체력 위 작은 텍스트)
-	local dashLabel = Ui.text({
-		Position = UDim2.new(0, 24, 1, -146),
-		Size = UDim2.new(0, 200, 0, 16),
-		Text = "Q 대쉬 준비",
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(150, 210, 255),
-		Parent = gui,
-	})
-	self.dashLabel = dashLabel
-	self.dashReadyAt = 0
-
-	-- 모바일 버튼
-	if UserInputService.TouchEnabled then
-		local mobile = Ui.roundFrame({
-			Position = UDim2.new(1, -230, 1, -230),
-			Size = UDim2.new(0, 210, 0, 120),
-			BackgroundTransparency = 1,
-			Parent = gui,
-		})
-		local function makeButton(text: string, position: UDim2, size: UDim2, color: Color3, callback: () -> ())
-			local button = Ui.button(text, {
-				Position = position,
-				Size = size,
-				BackgroundColor3 = color,
-				BackgroundTransparency = 0.15,
-				TextSize = 15,
-				Parent = mobile,
-			})
-			button.MouseButton1Click:Connect(callback)
-			return button
-		end
-		makeButton("대쉬", UDim2.fromOffset(0, 62), UDim2.fromOffset(62, 52), Color3.fromRGB(50, 90, 150), function()
-			if self.actions.onDash then
-				self.actions.onDash()
-			end
-		end)
-		makeButton("가드", UDim2.fromOffset(72, 62), UDim2.fromOffset(62, 52), Color3.fromRGB(60, 110, 100), function()
-			if self.actions.onGuardToggle then
-				self.actions.onGuardToggle()
-			end
-		end)
-		makeButton("에디터", UDim2.fromOffset(144, 62), UDim2.fromOffset(66, 52), Color3.fromRGB(110, 70, 160), function()
-			if self.actions.onToggleEditor then
-				self.actions.onToggleEditor()
-			end
-		end)
-	end
-
-	Remotes.get(Remotes.EVENTS.StateEvent).OnClientEvent:Connect(function(payload)
-		if type(payload) ~= "table" then
-			return
-		end
-		if payload.character ~= player.Character then
-			return
-		end
-		if payload.state == "stun" then
-			self:setBanner("스턴!", Color3.fromRGB(255, 150, 120), payload.duration or 1)
-		elseif payload.state == "grabbed" then
-			self:setBanner("잡혔다!", Color3.fromRGB(255, 120, 120), 1.2)
-		elseif payload.state == "guard" then
-			self:setBanner("가드", Color3.fromRGB(150, 200, 255), 0.5)
-		end
-	end)
-
-	RunService.RenderStepped:Connect(function()
-		self:update()
-	end)
+	self:_buildHud()
+	self:_buildStart()
+	self:_buildGameOver()
+	self:setStats(0, 0, 0, 0)
 
 	return self
 end
 
-function Hud:setBanner(text: string, color: Color3?, duration: number?)
-	local tweenService = game:GetService("TweenService")
-	self.banner.Text = text
-	self.banner.TextColor3 = color or Color3.fromRGB(255, 255, 255)
-	self.banner.TextTransparency = 0
-	local token = (self.bannerToken or 0) + 1
-	self.bannerToken = token
-	task.delay(duration or 1, function()
-		if self.bannerToken == token then
-			tweenService:Create(self.banner, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
+-- ── 인게임 HUD ──────────────────────────────────────────
+function Hud:_buildHud()
+	local gui = self.gui
+
+	local topLeft = new("Frame", {
+		Size = UDim2.fromOffset(420, 108),
+		Position = UDim2.new(0, 26, 0, 22),
+		BackgroundTransparency = 1,
+	}, gui)
+
+	local distancePanel = new("Frame", {
+		Size = UDim2.fromOffset(258, 92),
+		BackgroundColor3 = COL_BG,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+	}, topLeft)
+	corner(18, distancePanel)
+	stroke(COL_ACCENT, 2, distancePanel, 0.35)
+
+	self.distanceLabel = label("0 m", UDim2.fromOffset(240, 52), UDim2.fromOffset(16, 8), FONT_BLACK, 44, COL_TEXT, distancePanel)
+	self.distanceLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+	self.bestLabel = label("최고 0 m", UDim2.fromOffset(230, 22), UDim2.fromOffset(18, 60), FONT_MEDIUM, 16, COL_DIM, distancePanel)
+
+	local speedBarBg = new("Frame", {
+		Size = UDim2.fromScale(1, 0.16),
+		Position = UDim2.fromScale(0, 0.86),
+		BackgroundColor3 = Color3.fromRGB(48, 54, 76),
+		BorderSizePixel = 0,
+	}, distancePanel)
+	corner(8, speedBarBg)
+	self.speedFill = new("Frame", {
+		Size = UDim2.fromScale(0.15, 1),
+		BackgroundColor3 = COL_ACCENT,
+		BorderSizePixel = 0,
+	}, speedBarBg)
+	corner(8, self.speedFill)
+
+	local coinPanel = new("Frame", {
+		Size = UDim2.fromOffset(150, 64),
+		Position = UDim2.fromOffset(276, 6),
+		BackgroundColor3 = COL_BG,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+	}, topLeft)
+	corner(18, coinPanel)
+	stroke(COL_GOLD, 2, coinPanel, 0.4)
+	self.coinLabel = label("🪙 0", UDim2.fromOffset(126, 60), UDim2.fromOffset(16, 2), FONT_BLACK, 28, COL_GOLD, coinPanel)
+
+	-- 스킬 버튼
+	local skillBar = new("Frame", {
+		Size = UDim2.fromOffset(360, 96),
+		Position = UDim2.new(0, 26, 1, -122),
+		BackgroundTransparency = 1,
+	}, gui)
+	self.skillButtons = {}
+	local keys = { "dash", "barrier", "superJump" }
+	for index, key in keys do
+		local def = Config.Skills[key]
+		local button = new("TextButton", {
+			Size = UDim2.fromOffset(88, 88),
+			Position = UDim2.fromOffset((index - 1) * 98, 4),
+			BackgroundColor3 = COL_PANEL,
+			BackgroundTransparency = 0.15,
+			BorderSizePixel = 0,
+			Text = "",
+			AutoButtonColor = false,
+		}, skillBar)
+		corner(20, button)
+		stroke(def.color, 2, button, 0.25)
+
+		local cover = new("Frame", {
+			Size = UDim2.fromScale(1, 0),
+			Position = UDim2.fromScale(0, 1),
+			AnchorPoint = Vector2.new(0, 1),
+			BackgroundColor3 = Color3.fromRGB(6, 8, 14),
+			BackgroundTransparency = 0.35,
+			BorderSizePixel = 0,
+			ZIndex = 2,
+		}, button)
+		corner(20, cover)
+
+		local emoji = label(def.emoji, UDim2.fromOffset(88, 44), UDim2.fromOffset(0, 8), FONT_BLACK, 30, Color3.fromRGB(255, 255, 255), button)
+		emoji.TextXAlignment = Enum.TextXAlignment.Center
+		emoji.ZIndex = 3
+
+		local nameLabel = label(def.name, UDim2.fromOffset(88, 18), UDim2.fromOffset(0, 50), FONT_BOLD, 13, COL_TEXT, button)
+		nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+		nameLabel.ZIndex = 3
+
+		local keyLabel = label(def.hint, UDim2.fromOffset(88, 16), UDim2.fromOffset(0, 68), FONT_MEDIUM, 12, COL_DIM, button)
+		keyLabel.TextXAlignment = Enum.TextXAlignment.Center
+		keyLabel.ZIndex = 3
+
+		button.Activated:Connect(function()
+			if self.onSkill then
+				self.onSkill(key)
+			end
+		end)
+		self.skillButtons[key] = { button = button, cover = cover, def = def }
+	end
+
+	-- 점프 / 슬라이드 (모바일 + 마우스)
+	local jumpButton = new("TextButton", {
+		Size = UDim2.fromOffset(124, 124),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -30, 1, -30),
+		BackgroundColor3 = Color3.fromRGB(70, 210, 190),
+		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
+		Text = "점프",
+		Font = FONT_BLACK,
+		TextSize = 30,
+		TextColor3 = Color3.fromRGB(12, 30, 28),
+		AutoButtonColor = true,
+	}, gui)
+	corner(62, jumpButton)
+	stroke(Color3.fromRGB(190, 255, 245), 3, jumpButton, 0.2)
+
+	local slideButton = new("TextButton", {
+		Size = UDim2.fromOffset(100, 100),
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -168, 1, -40),
+		BackgroundColor3 = Color3.fromRGB(120, 140, 255),
+		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
+		Text = "슬라이드",
+		Font = FONT_BLACK,
+		TextSize = 19,
+		TextColor3 = Color3.fromRGB(16, 18, 34),
+		AutoButtonColor = true,
+	}, gui)
+	corner(50, slideButton)
+	stroke(Color3.fromRGB(200, 210, 255), 3, slideButton, 0.2)
+
+	-- 슬라이드는 "누르고 있는 동안"
+	local slideDown = false
+	local function setSlide(value: boolean)
+		if slideDown == value then
+			return
+		end
+		slideDown = value
+		if self.onSlide then
+			self.onSlide(value)
+		end
+	end
+	slideButton.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			setSlide(true)
 		end
 	end)
-end
+	slideButton.InputEnded:Connect(function()
+		setSlide(false)
+	end)
+	slideButton.MouseLeave:Connect(function()
+		setSlide(false)
+	end)
+	slideButton.Activated:Connect(function()
+		setSlide(true)
+		task.delay(0.18, function()
+			setSlide(false)
+		end)
+	end)
 
-function Hud:notifyDash()
-	self.dashReadyAt = os.clock() + 1.1
-end
-
-function Hud:refreshSlots(skillState: any)
-	for slot = 1, 4 do
-		local entry = self.slotFrames[slot]
-		local skill = skillState.get(slot)
-		if entry and skill then
-			local empty = #skill.blocks == 0
-			entry.title.Text = empty and "빈 슬롯" or skill.title
-			entry.frame.BackgroundColor3 = (slot == skillState.currentSlot()) and Color3.fromRGB(52, 58, 82) or Color3.fromRGB(32, 34, 44)
-			if empty then
-				entry.sub.Text = "B 키로 편집"
-			else
-				entry.sub.Text = string.format("%d개 블록 · 쿨 %ds", #skill.blocks, math.floor(skill.cooldown + 0.5))
-			end
+	local function doJump()
+		self.lastJumpAt = os.clock()
+		if self.onJump then
+			self.onJump()
 		end
 	end
-end
-
-function Hud:update()
-	local character = player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		local ratio = math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1), 0, 1)
-		self.healthFill.Size = UDim2.fromScale(ratio, 1)
-		self.healthFill.BackgroundColor3 = Ui.ratioColor(ratio)
-		self.healthText.Text = string.format("%d / %d", math.floor(humanoid.Health + 0.5), math.floor(humanoid.MaxHealth))
-	end
-
-	local stats = player:FindFirstChild("leaderstats")
-	if stats then
-		local ko = stats:FindFirstChild("KO")
-		local combo = stats:FindFirstChild("콤보")
-		self.statsLabel.Text = string.format("KO %d  ·  콤보 %d", ko and ko.Value or 0, combo and combo.Value or 0)
-	end
-
-	local remaining = math.max(0, self.dashReadyAt - os.clock())
-	if remaining > 0 then
-		self.dashLabel.Text = string.format("Q 대쉬 %.1f초", remaining)
-		self.dashLabel.TextColor3 = Color3.fromRGB(150, 150, 160)
-	else
-		self.dashLabel.Text = "Q 대쉬 준비"
-		self.dashLabel.TextColor3 = Color3.fromRGB(150, 210, 255)
-	end
-end
-
-function Hud:updateCooldowns(skillState: any)
-	for slot = 1, 4 do
-		local entry = self.slotFrames[slot]
-		local remaining = skillState.cooldownRemaining(slot)
-		local skill = skillState.get(slot)
-		if entry and skill then
-			if remaining > 0 and #skill.blocks > 0 then
-				local total = math.max(skill.cooldown, 0.1)
-				entry.cover.Visible = true
-				entry.cover.Size = UDim2.fromScale(1, math.clamp(remaining / total, 0, 1))
-				entry.cooldownText.Text = formatCooldown(remaining)
-			else
-				entry.cover.Visible = false
-			end
+	jumpButton.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			doJump()
 		end
+	end)
+	jumpButton.Activated:Connect(function()
+		-- 터치가 아닌 경로(게임패드/스크립트)에서도 동작
+		if not (self.lastJumpAt and os.clock() - self.lastJumpAt < 0.08) then
+			doJump()
+		end
+	end)
+
+	self.jumpButton = jumpButton
+	self.slideButton = slideButton
+	self.hudRoot = topLeft
+
+	self.toast = label("", UDim2.fromOffset(600, 40), UDim2.new(0.5, -300, 0, 150), FONT_BLACK, 26, COL_ACCENT, gui)
+	self.toast.TextXAlignment = Enum.TextXAlignment.Center
+	self.toast.TextTransparency = 1
+end
+
+-- ── 시작 화면 ───────────────────────────────────────────
+function Hud:_buildStart()
+	local gui = self.gui
+	local overlay = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = COL_BG,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		ZIndex = 20,
+	}, gui)
+	self.startOverlay = overlay
+
+	local panel = new("Frame", {
+		Size = UDim2.fromOffset(620, 520),
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = COL_PANEL,
+		BackgroundTransparency = 0.06,
+		BorderSizePixel = 0,
+		ZIndex = 21,
+	}, overlay)
+	corner(28, panel)
+	stroke(COL_ACCENT, 2, panel, 0.5)
+
+	local title = label("🦖 무한 파쿠르 러너", UDim2.fromOffset(560, 64), UDim2.fromOffset(30, 26), FONT_BLACK, 44, COL_TEXT, panel)
+	title.TextXAlignment = Enum.TextXAlignment.Center
+
+	local sub = label("R6 관절 프로시저럴 애니메이션 · 2D 횡스크롤 · 무한 모드", UDim2.fromOffset(560, 24), UDim2.fromOffset(30, 92), FONT_MEDIUM, 16, COL_DIM, panel)
+	sub.TextXAlignment = Enum.TextXAlignment.Center
+
+	local guideLines = {
+		"SPACE / ↑  점프   ·   공중에서 한 번 더 = 더블 점프(앞구르기)",
+		"S / ↓ / C  슬라이드   ·   낮은 레이저·드론 밑을 통과",
+		"벽에 붙어 SPACE  벽차기   ·   높은 벽과 Z자 굴뚝을 올라간다",
+		"Q / 1  하이퍼 대쉬     E / 2  배리어     R / 3  슈퍼 점프",
+	}
+	for index, line in guideLines do
+		local row = label(line, UDim2.fromOffset(560, 26), UDim2.fromOffset(40, 132 + (index - 1) * 30), FONT_MEDIUM, 16, COL_TEXT, panel)
+		row.TextXAlignment = Enum.TextXAlignment.Left
 	end
+
+	local bestFrame = new("Frame", {
+		Size = UDim2.fromOffset(560, 54),
+		Position = UDim2.fromOffset(30, 262),
+		BackgroundColor3 = COL_BG,
+		BackgroundTransparency = 0.3,
+		BorderSizePixel = 0,
+	}, panel)
+	corner(14, bestFrame)
+	self.startBest = label("최고 기록 0 m · 보유 코인 0", UDim2.fromOffset(530, 50), UDim2.fromOffset(16, 2), FONT_BOLD, 18, COL_GOLD, bestFrame)
+
+	self.boardLabel = label("", UDim2.fromOffset(560, 96), UDim2.fromOffset(34, 326), FONT_MEDIUM, 15, COL_DIM, panel)
+
+	local startButton = new("TextButton", {
+		Size = UDim2.fromOffset(420, 74),
+		Position = UDim2.new(0.5, -210, 1, -96),
+		BackgroundColor3 = COL_ACCENT,
+		BorderSizePixel = 0,
+		Text = "SPACE 또는 탭해서 출발",
+		Font = FONT_BLACK,
+		TextSize = 26,
+		TextColor3 = Color3.fromRGB(8, 24, 30),
+		ZIndex = 22,
+	}, panel)
+	corner(20, startButton)
+	stroke(Color3.fromRGB(220, 255, 255), 3, startButton, 0.3)
+
+	startButton.Activated:Connect(function()
+		self:hideStart()
+		if self.onStart then
+			self.onStart()
+		end
+	end)
+	self.startButton = startButton
+
+	-- 살짝 떠 있는 느낌
+	local tween = TweenService:Create(startButton, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+		Position = UDim2.new(0.5, -210, 1, -108),
+	})
+	tween:Play()
+end
+
+-- ── 게임오버 화면 ───────────────────────────────────────
+function Hud:_buildGameOver()
+	local gui = self.gui
+	local overlay = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(8, 10, 18),
+		BackgroundTransparency = 0.45,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 30,
+	}, gui)
+	self.overOverlay = overlay
+
+	local panel = new("Frame", {
+		Size = UDim2.fromOffset(560, 430),
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = COL_PANEL,
+		BackgroundTransparency = 0.02,
+		BorderSizePixel = 0,
+		ZIndex = 31,
+	}, overlay)
+	corner(28, panel)
+	stroke(COL_DANGER, 2, panel, 0.35)
+
+	local title = label("GAME OVER", UDim2.fromOffset(500, 70), UDim2.fromOffset(30, 22), FONT_BLACK, 52, COL_DANGER, panel)
+	title.TextXAlignment = Enum.TextXAlignment.Center
+
+	self.overDistance = label("0 m", UDim2.fromOffset(500, 84), UDim2.fromOffset(30, 96), FONT_BLACK, 64, COL_TEXT, panel)
+	self.overDistance.TextXAlignment = Enum.TextXAlignment.Center
+
+	self.overNew = label("", UDim2.fromOffset(500, 30), UDim2.fromOffset(30, 176), FONT_BLACK, 22, COL_GOLD, panel)
+	self.overNew.TextXAlignment = Enum.TextXAlignment.Center
+
+	self.overDetail = label("", UDim2.fromOffset(500, 28), UDim2.fromOffset(30, 214), FONT_MEDIUM, 18, COL_DIM, panel)
+	self.overDetail.TextXAlignment = Enum.TextXAlignment.Center
+
+	local restart = new("TextButton", {
+		Size = UDim2.fromOffset(420, 74),
+		Position = UDim2.new(0.5, -210, 1, -104),
+		BackgroundColor3 = COL_ACCENT,
+		BorderSizePixel = 0,
+		Text = "SPACE / R 다시 달리기",
+		Font = FONT_BLACK,
+		TextSize = 26,
+		TextColor3 = Color3.fromRGB(8, 24, 30),
+		ZIndex = 32,
+	}, panel)
+	corner(20, restart)
+	stroke(Color3.fromRGB(220, 255, 255), 3, restart, 0.3)
+	restart.Activated:Connect(function()
+		if os.clock() < self.restartAt then
+			return
+		end
+		self:hideGameOver()
+		if self.onRestart then
+			self.onRestart()
+		end
+	end)
+	self.restartButton = restart
+end
+
+-- ── 갱신 API ────────────────────────────────────────────
+function Hud:setStats(distanceMeters: number, coins: number, bestMeters: number, speedRatio: number)
+	self.distanceLabel.Text = string.format("%d m", math.floor(distanceMeters))
+	self.coinLabel.Text = string.format("🪙 %d", coins)
+	self.bestLabel.Text = string.format("최고 %d m", math.floor(bestMeters))
+	self.speedFill.Size = UDim2.fromScale(math.clamp(speedRatio, 0.05, 1), 1)
+end
+
+function Hud:updateSkills(skills: any)
+	for key, entry in self.skillButtons do
+		local charge = skills:charge(key)
+		entry.cover.Size = UDim2.fromScale(1, 1 - charge)
+		local ready = charge >= 1
+		entry.button.BackgroundTransparency = ready and 0.1 or 0.45
+	end
+end
+
+function Hud:setBestText(meters: number, coins: number)
+	self.startBest.Text = string.format("최고 기록 %d m · 보유 코인 %d", math.floor(meters), coins)
+end
+
+function Hud:setLeaderboard(rows: { any })
+	if not rows or #rows == 0 then
+		self.boardLabel.Text = ""
+		return
+	end
+	local lines = { "🏆 오늘의 상위 기록" }
+	for index = 1, math.min(5, #rows) do
+		local row = rows[index]
+		table.insert(lines, string.format("%d. %s — %d m", index, tostring(row.name or "?"), tonumber(row.distance) or 0))
+	end
+	self.boardLabel.Text = table.concat(lines, "\n")
+end
+
+function Hud:toast(text: string, color: Color3?)
+	self.toast.Text = text
+	self.toast.TextColor3 = color or COL_ACCENT
+	self.toast.TextTransparency = 0
+	TweenService:Create(self.toast, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, 0.5), {
+		TextTransparency = 1,
+	}):Play()
+end
+
+function Hud:showStart()
+	self.startOverlay.Visible = true
+	self.started = false
+end
+
+function Hud:hideStart()
+	self.startOverlay.Visible = false
+	self.started = true
+end
+
+function Hud:showGameOver(stats: any)
+	self.overOverlay.Visible = true
+	self.overDistance.Text = string.format("%d m", math.floor(stats.meters))
+	self.overDetail.Text = string.format("최고 %d m · 이번 코인 +%d · 보유 %d", math.floor(stats.best), stats.coins, stats.totalCoins or stats.coins)
+	self.overNew.Text = stats.isRecord and "🎉 NEW RECORD!" or ""
+	self.restartAt = os.clock() + 0.2
+	self.overOverlay.BackgroundTransparency = 0.75
+	TweenService:Create(self.overOverlay, TweenInfo.new(0.25), { BackgroundTransparency = 0.45 }):Play()
+end
+
+function Hud:hideGameOver()
+	self.overOverlay.Visible = false
+end
+
+function Hud:isGameOverVisible(): boolean
+	return self.overOverlay.Visible
+end
+
+function Hud:setHudVisible(visible: boolean)
+	self.hudRoot.Visible = visible
+	for _, entry in self.skillButtons do
+		entry.button.Visible = visible
+	end
+	self.jumpButton.Visible = visible
+	self.slideButton.Visible = visible
 end
 
 return Hud

@@ -2,6 +2,12 @@
   "name": "MyRobloxGame",
   "tree": {
     "$className": "DataModel",
+    "Players": {
+      "$properties": {
+        "CharacterAutoLoads": false,
+        "RespawnTime": 0
+      }
+    },
     "ReplicatedStorage": {
       "Shared": {
         "$path": "src/shared"
@@ -14,11 +20,12 @@
     },
     "StarterPlayer": {
       "$properties": {
-        "CharacterWalkSpeed": 20,
-        "CharacterJumpPower": 55,
-        "EnableMouseLockOption": true,
-        "CameraMaxZoomDistance": 26,
-        "CameraMinZoomDistance": 4
+        "EnableMouseLockOption": false,
+        "CameraMaxZoomDistance": 400,
+        "CameraMinZoomDistance": 0.5,
+        "CharacterWalkSpeed": 0,
+        "CharacterJumpPower": 0,
+        "CharacterUseJumpPower": true
       },
       "StarterPlayerScripts": {
         "Client": {
@@ -28,67 +35,60 @@
     },
     "Lighting": {
       "$properties": {
-        "ClockTime": 17.4,
+        "ClockTime": 15.2,
         "Brightness": 2.4,
-        "Ambient": [0.25, 0.26, 0.31],
-        "OutdoorAmbient": [0.44, 0.45, 0.54],
-        "EnvironmentDiffuseScale": 0.45,
-        "EnvironmentSpecularScale": 0.35,
+        "Ambient": [0.47, 0.49, 0.56],
+        "OutdoorAmbient": [0.56, 0.58, 0.66],
+        "EnvironmentDiffuseScale": 0.5,
+        "EnvironmentSpecularScale": 0.3,
         "GlobalShadows": true,
         "FogEnd": 900,
-        "FogStart": 120,
-        "FogColor": [0.59, 0.55, 0.59],
-        "ExposureCompensation": 0.05,
-        "ShadowSoftness": 0.35
+        "FogStart": 220,
+        "FogColor": [0.77, 0.82, 0.89],
+        "ExposureCompensation": 0.1,
+        "ShadowSoftness": 0.4,
+        "Technology": "ShadowMap"
       },
       "Atmosphere": {
         "$className": "Atmosphere",
         "$properties": {
-          "Density": 0.34,
-          "Offset": 0.15,
-          "Color": [0.78, 0.75, 0.8],
-          "Decay": [0.47, 0.41, 0.55],
-          "Glare": 0.25,
-          "Haze": 1.4
+          "Density": 0.28,
+          "Offset": 0.12,
+          "Color": [0.78, 0.78, 0.78],
+          "Decay": [0.5, 0.46, 0.6],
+          "Glare": 0.15,
+          "Haze": 1.2
         }
       },
       "BloomEffect": {
         "$className": "BloomEffect",
         "$properties": {
-          "Intensity": 0.65,
-          "Size": 32,
-          "Threshold": 1.1
+          "Intensity": 0.55,
+          "Size": 30,
+          "Threshold": 1.05
         }
       },
       "ColorCorrectionEffect": {
         "$className": "ColorCorrectionEffect",
         "$properties": {
-          "Brightness": -0.02,
-          "Contrast": 0.14,
-          "Saturation": 0.12,
-          "TintColor": [1, 0.96, 0.93]
+          "Brightness": 0,
+          "Contrast": 0.12,
+          "Saturation": 0.16,
+          "TintColor": [1, 0.98, 0.96]
         }
       },
       "SunRaysEffect": {
         "$className": "SunRaysEffect",
         "$properties": {
           "Intensity": 0.08,
-          "Spread": 0.9
-        }
-      },
-      "DepthOfFieldEffect": {
-        "$className": "DepthOfFieldEffect",
-        "$properties": {
-          "FarIntensity": 0.12,
-          "FocusDistance": 55,
-          "InFocusRadius": 60,
-          "NearIntensity": 0.05
+          "Spread": 0.85
         }
       }
     },
     "Workspace": {
       "$properties": {
-        "StreamingEnabled": false
+        "StreamingEnabled": false,
+        "Gravity": 200
       }
     }
   }

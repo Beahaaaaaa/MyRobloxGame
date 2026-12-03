@@ -1,62 +1,47 @@
 --!nonstrict
 --[[
-	클라이언트 시작점
+	🦖 클라이언트 진입점
 
-	SkillState(슬롯 데이터) → ProceduralAnimator(자세) → VfxRenderer(이펙트)
-	→ CameraController(흔들림) → Hud(체력/스킬) → BlockEditor(블록 코딩) → InputController(입력)
+	· 아바타는 서버에서 꺼져 있으므로(CharacterAutoLoads=false) 여기서 R6 리그를 만들고
+	  카메라를 Scriptable 로 잡는다.
+	· 모든 이동/충돌은 이 클라이언트에서 계산하고, 기록만 서버로 보낸다.
 ]]
 
 local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 
-local BlockEditor = require(script.BlockEditor)
-local CameraController = require(script.CameraController)
-local Hud = require(script.Hud)
-local InputController = require(script.InputController)
-local ProceduralAnimator = require(script.ProceduralAnimator)
-local SkillState = require(script.SkillState)
-local VfxRenderer = require(script.VfxRenderer)
+local player = Players.LocalPlayer
 
-SkillState.start()
-ProceduralAnimator.start()
-VfxRenderer.start()
-CameraController.start()
-
-local hud = Hud.new({
-	onActivateSlot = function(slot: number)
-		InputController.activateSlot(slot)
-	end,
-	onDash = function()
-		InputController.dash()
-	end,
-	onGuardToggle = function()
-		InputController.toggleGuard()
-	end,
-	onToggleEditor = function()
-		InputController.toggleEditor()
-	end,
-})
-
-local editor = BlockEditor.new(SkillState, ProceduralAnimator, hud)
-
-InputController.start({
-	editor = editor,
-	hud = hud,
-	skillState = SkillState,
-	animator = ProceduralAnimator,
-})
-
--- 슬롯/이름/쿨다운이 바뀌면 HUD 갱신
-SkillState.connect(function()
-	hud:refreshSlots(SkillState)
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)
 end)
-hud:refreshSlots(SkillState)
 
--- 스킬 쿨다운 표시 갱신
-task.spawn(function()
-	while true do
-		task.wait(0.1)
-		hud:updateCooldowns(SkillState)
+-- 아바타가 혹시 남아 있으면 화면에서 치운다
+local function hideCharacter(character: Model)
+	for _, descendant in character:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			descendant.Transparency = 1
+			descendant.CanCollide = false
+			descendant.Anchored = true
+			descendant.CanQuery = false
+		elseif descendant:IsA("Decal") then
+			descendant.Transparency = 1
+		end
 	end
-end)
+end
 
-print("[K3] 클라이언트 준비 완료 — B 키로 블록 코딩 에디터")
+if player.Character then
+	hideCharacter(player.Character)
+end
+player.CharacterAdded:Connect(hideCharacter)
+
+-- 마우스 커서는 버튼 조작을 위해 남긴다 (모바일에서는 자동으로 숨김)
+UserInputService.MouseIconEnabled = true
+
+local Controller = require(script:WaitForChild("RunnerController"))
+local controller = Controller.new()
+controller:start()

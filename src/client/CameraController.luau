@@ -1,75 +1,80 @@
 --!nonstrict
 --[[
-	카메라 연출: 화면 흔들림(Camera Shake) · 히트스톱 펀치
+	🦖 2D 횡스크롤 카메라
 
-	기본 카메라 스크립트가 카메라를 갱신한 뒤(Enum.RenderPriority.Camera + 1) 살짝 덧씌운다.
+	CameraType = Scriptable, Z 고정. X 는 캐릭터를 살짝 앞에서 따라가고
+	Y 는 부드럽게 추적한다. 속도가 오르면 줌 아웃(FOV + 거리), 착지/벽차기/사망에 셰이크.
 ]]
 
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
+local Camera = {}
+Camera.__index = Camera
 
-local CameraController = {}
-
-local shakeEndsAt = 0
-local shakeIntensity = 0
-local punchEndsAt = 0
-local punchIntensity = 0
-local reducedMotion = false
-
-function CameraController.setReducedMotion(enabled: boolean)
-	reducedMotion = enabled
+function Camera.new(): any
+	local cam = workspace.CurrentCamera
+	cam.CameraType = Enum.CameraType.Scriptable
+	cam.FieldOfView = 52
+	local self = setmetatable({
+		cam = cam,
+		position = Vector3.new(20, 7, 38),
+		look = Vector3.new(26, 4, 0),
+		shake = 0,
+		shakeSeed = math.random() * 100,
+		time = 0,
+		zoom = 38,
+	}, Camera)
+	return self
 end
 
-function CameraController.shake(intensity: number, duration: number)
-	if reducedMotion then
-		intensity *= 0.25
+function Camera:kick(amount: number)
+	self.shake = math.min(3.2, self.shake + amount)
+end
+
+function Camera:snap(x: number, y: number)
+	self.position = Vector3.new(x + 7, y + 6.2, self.zoom)
+	self.look = Vector3.new(x + 15, y + 3.2, 0)
+end
+
+function Camera:update(dt: number, x: number, y: number, speedRatio: number, dead: boolean): any
+	self.time += dt
+	if self.cam.CameraType ~= Enum.CameraType.Scriptable then
+		self.cam.CameraType = Enum.CameraType.Scriptable
 	end
-	local now = os.clock()
-	shakeIntensity = math.max(shakeIntensity, intensity)
-	shakeEndsAt = math.max(shakeEndsAt, now + math.max(duration, 0.05))
-end
+	local ahead = 11 + speedRatio * 20
+	local targetPos = Vector3.new(x + ahead * 0.34, y + 6.0, 34 + speedRatio * 26)
+	local targetLook = Vector3.new(x + ahead, y + 3.0, 0)
 
-function CameraController.hitstop(duration: number, strength: number)
-	if reducedMotion then
-		return
+	if dead then
+		targetPos = Vector3.new(x + 7, y + 7.5, 46)
+		targetLook = Vector3.new(x + 3, y + 2.5, 0)
 	end
-	local now = os.clock()
-	punchIntensity = math.max(punchIntensity, strength or 1)
-	punchEndsAt = math.max(punchEndsAt, now + math.max(duration, 0.02) + 0.06)
+
+	local posAlpha = 1 - math.exp(-9 * dt)
+	local lookAlpha = 1 - math.exp(-11 * dt)
+	self.position = self.position:Lerp(targetPos, posAlpha)
+	self.look = self.look:Lerp(targetLook, lookAlpha)
+
+	local offset = Vector3.new(0, 0, 0)
+	if self.shake > 0.01 then
+		self.shake = math.max(0, self.shake - dt * 5.5)
+		local t = self.time * 42 + self.shakeSeed
+		offset = Vector3.new(math.noise(t, 0) * self.shake, math.noise(0, t) * self.shake, 0)
+	end
+
+	local look = self.look + offset
+	local position = self.position + offset * 0.55
+	if (look - position).Magnitude < 0.5 then
+		look = position + Vector3.new(1, 0, -1)
+	end
+	self.cam.CFrame = CFrame.lookAt(position, look)
+	self.cam.FieldOfView = 52 + speedRatio * 8
+
+	return offset
 end
 
-function CameraController.start()
-	RunService:BindToRenderStep("K3CameraShake", Enum.RenderPriority.Camera.Value + 1, function(delta: number)
-		local camera = Workspace.CurrentCamera
-		if not camera then
-			return
-		end
-		local now = os.clock()
-		local offset = CFrame.identity
-
-		if now < shakeEndsAt then
-			local remaining = math.clamp((shakeEndsAt - now) / 0.35, 0, 1)
-			local power = shakeIntensity * remaining * remaining
-			local x = (math.random() - 0.5) * 2 * power * 0.32
-			local y = (math.random() - 0.5) * 2 * power * 0.28
-			local z = (math.random() - 0.5) * 2 * power * 0.12
-			local roll = (math.random() - 0.5) * 2 * power * 0.012
-			local yaw = (math.random() - 0.5) * 2 * power * 0.01
-			offset = CFrame.new(x, y, z) * CFrame.Angles(0, yaw, roll)
-		else
-			shakeIntensity = 0
-		end
-
-		if now < punchEndsAt then
-			local remaining = math.clamp((punchEndsAt - now) / 0.1, 0, 1)
-			local kick = punchIntensity * remaining * 0.06
-			offset = offset * CFrame.new(0, 0, kick)
-		end
-
-		if offset ~= CFrame.identity then
-			camera.CFrame = camera.CFrame * offset
-		end
-	end)
+function Camera:enable(on: boolean)
+	if on then
+		self.cam.CameraType = Enum.CameraType.Scriptable
+	end
 end
 
-return CameraController
+return Camera
