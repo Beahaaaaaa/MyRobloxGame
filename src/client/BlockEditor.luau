@@ -721,27 +721,19 @@ function BlockEditor:createParamControl(block: any, index: number, param: any, p
 		end)
 
 	elseif param.kind == "slider" then
-		Ui.text({
-			Position = UDim2.fromOffset(0, 17),
-			Size = UDim2.new(1, -2, 0, 12),
-			Text = param.label,
-			TextSize = 8,
-			TextColor3 = Color3.fromRGB(120, 128, 148),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = controlHolder,
-		})
 		local valueLabel = Ui.text({
-			Position = UDim2.fromOffset(0, 2),
-			Size = UDim2.new(1, -2, 0, 14),
+			Position = UDim2.fromOffset(0, 1),
+			Size = UDim2.new(1, -2, 0, 13),
 			Text = formatNumber(tonumber(block.params[param.key]) or param.default) .. (param.unit or ""),
 			TextSize = 10,
 			TextColor3 = Color3.fromRGB(225, 230, 244),
 			Parent = controlHolder,
 		})
 		local track = Ui.roundFrame({
-			Position = UDim2.fromOffset(0, 22),
-			Size = UDim2.new(1, -2, 0, 8),
+			Position = UDim2.fromOffset(0, 15),
+			Size = UDim2.new(1, -2, 0, 13),
 			BackgroundColor3 = Color3.fromRGB(16, 17, 24),
+			Active = true,
 			Parent = controlHolder,
 		})
 		Ui.corner(track, 5)
